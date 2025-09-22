@@ -27,22 +27,115 @@
     </nav>
 
     <!-- Main Content -->
-     
+
     <div class="main-content">
         <div class="content-wrapper">
             <!-- QR Code Section -->
             <div class="qr-section">
-                <div class="qr-container" *ngIf="selfApp; else loadingQR">
-                    <lib-self-qrcode [selfApp]="selfApp" [successFn]="onSuccess" 
-                        [errorFn]="onError" [darkMode]="false" [size]="300">
-                    </lib-self-qrcode>
+                <!-- Single Dual Verification QR Code -->
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="font-size: 1.5rem; font-weight: 600; margin-bottom: 1rem; color: #7c3aed;">
+                        🔄 Dual Backend Verification
+                    </h3>
+                    <div class="qr-container" *ngIf="selfAppDual; else loadingDualQR">
+                        <lib-self-qrcode [selfApp]="selfAppDual" [successFn]="onDualSuccess" [errorFn]="onDualError"
+                            [darkMode]="false" [size]="320">
+                        </lib-self-qrcode>
+                    </div>
+                    <ng-template #loadingDualQR>
+                        <p>Loading Dual Verification QR Code...</p>
+                    </ng-template>
+                    <p style="font-size: 0.875rem; color: #6b7280; margin-top: 0.5rem;">
+                        <strong>Scan to verify with TypeScript backend</strong><br>
+                        ✅ Uses dynamic config from your settings<br>
+                        ⚠️ Go backend requires ngrok tunnel (Self SDK doesn't allow localhost)
+                    </p>
+
+                    <!-- Add test button for Go backend -->
+                    <div
+                        style="margin-top: 1rem; padding: 1rem; border: 1px solid #d1d5db; border-radius: 0.375rem; background-color: #f9fafb;">
+                        <h4 style="font-size: 1rem; font-weight: 500; margin-bottom: 0.5rem; color: #059669;">
+                            Test Go Backend (Direct API Call)
+                        </h4>
+                        <button (click)="testGoBackendDirect()" [disabled]="isTestingGo"
+                            style="padding: 0.5rem 1rem; background-color: #059669; color: white; border: none; border-radius: 0.375rem; cursor: pointer; margin-bottom: 0.5rem;">
+                            {{ isTestingGo ? 'Testing...' : 'Test Go Backend API' }}
+                        </button>
+                        <p style="font-size: 0.75rem; color: #6b7280;">
+                            This tests the Go backend directly via HTTP (not through Self mobile app)
+                        </p>
+                    </div>
                 </div>
-                <ng-template #loadingQR>
-                    <p>Loading QR Code...</p>
-                </ng-template>
+
+                <!-- Verification Results -->
+                <div *ngIf="dualResults"
+                    style="margin-top: 2rem; padding: 1.5rem; border: 1px solid #d1d5db; border-radius: 0.5rem; background-color: #f9fafb;">
+                    <h4 style="font-size: 1.25rem; font-weight: 600; margin-bottom: 1rem; color: #374151;">
+                        🎯 Verification Results
+                    </h4>
+
+                    <!-- TypeScript Result -->
+                    <div style="margin-bottom: 1.5rem; padding: 1rem; border-radius: 0.375rem;"
+                        [ngClass]="getResultClass(dualResults.typescriptResult)">
+                        <h5 style="font-size: 1rem; font-weight: 500; margin-bottom: 0.5rem; color: #2563eb;">
+                            TypeScript Backend
+                        </h5>
+                        <div style="font-size: 0.875rem;">
+                            <strong>Status:</strong> {{ getResultStatus(dualResults.typescriptResult) }}<br>
+                            <strong>Result:</strong> {{ getResultValue(dualResults.typescriptResult) }}<br>
+                            <span *ngIf="getResultMessage(dualResults.typescriptResult)">
+                                <strong>Message:</strong> {{ getResultMessage(dualResults.typescriptResult) }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Go Result -->
+                    <div style="padding: 1rem; border-radius: 0.375rem;"
+                        [ngClass]="getResultClass(dualResults.goResult)">
+                        <h5 style="font-size: 1rem; font-weight: 500; margin-bottom: 0.5rem; color: #059669;">
+                            Go Backend
+                        </h5>
+                        <div style="font-size: 0.875rem;">
+                            <strong>Status:</strong> {{ getResultStatus(dualResults.goResult) }}<br>
+                            <strong>Result:</strong> {{ getResultValue(dualResults.goResult) }}<br>
+                            <span *ngIf="getResultMessage(dualResults.goResult)">
+                                <strong>Message:</strong> {{ getResultMessage(dualResults.goResult) }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <p style="font-size: 0.75rem; color: #6b7280; margin-top: 1rem; text-align: center;">
+                        Verified at {{ dualResults.timestamp | date:'medium' }}
+                    </p>
+                </div>
+
+
                 <p class="user-id" *ngIf="userId">
                     User ID: {{ userId.substring(0, 8) }}...
                 </p>
+
+                <!-- Health Status -->
+                <div class="health-status"
+                    style="margin-top: 1rem; padding: 0.5rem; border-radius: 0.375rem; background-color: #f9fafb; border: 1px solid #d1d5db;">
+                    <div style="display: flex; align-items: center; justify-content: space-between;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <span style="font-size: 1.25rem;">{{ getHealthStatusIcon() }}</span>
+                            <div>
+                                <div style="font-weight: 500; color: #374151;">Go Backend Status (Port 8081)</div>
+                                <div [ngClass]="getHealthStatusColor()" style="font-size: 0.875rem;">
+                                    {{ healthStatus.message }}
+                                </div>
+                                <div style="font-size: 0.75rem; color: #6b7280; margin-top: 0.25rem;">
+                                    TypeScript backend uses ngrok tunnel
+                                </div>
+                            </div>
+                        </div>
+                        <button (click)="checkHealth()"
+                            style="padding: 0.25rem 0.5rem; background-color: #2563eb; color: white; border: none; border-radius: 0.25rem; cursor: pointer; font-size: 0.75rem;">
+                            Check
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Options Section -->

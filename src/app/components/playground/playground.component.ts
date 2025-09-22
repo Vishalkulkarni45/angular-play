@@ -4,16 +4,16 @@ import { FormsModule } from '@angular/forms';
 import { Subject, debounceTime, takeUntil } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
 
-import { 
-  SelfAppDisclosureConfig, 
-  countryCodes, 
+import {
+  SelfAppDisclosureConfig,
+  countryCodes,
   SelfAppBuilder,
   type Country3LetterCode,
   type SelfApp,
   SelfQRcodeComponent
 } from '@selfxyz/qrcode-angular';
 
-import { ApiService } from '../../services/api.service';
+import { ApiService, VerifyRequest, VerifyResponse } from '../../services/api.service';
 
 @Component({
   selector: 'app-playground',
@@ -33,6 +33,14 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
   userId: string | null = null;
   savingOptions = false;
   selfApp: SelfApp | null = null;
+  selfAppDual: SelfApp | null = null; // SelfApp for dual verification
+  healthStatus: {status: string, message: string} = {status: 'unknown', message: 'Not checked'};
+  
+  // Dual verification results
+  dualResults: any = null;
+  isDualMode = true; // Enable dual verification mode by default
+  isTestingGo = false;
+  
 
   disclosures: SelfAppDisclosureConfig = {
     // DG1 disclosures
@@ -59,9 +67,23 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.userId = uuidv4();
+    console.log('Generated userId:', this.userId);
+    
     this.buildSelfApp();
+    this.buildSelfAppForDual();
 
-    this.saveOptionsToServer();
+    console.log('After building apps:', {
+      selfApp: this.selfApp,
+      selfAppDual: this.selfAppDual
+    });
+
+    // Note: No need to save options for dual verification approach
+    // this.saveOptionsToServer();
+
+    // Subscribe to health status updates
+    this.apiService.getHealthStatus().subscribe(status => {
+      this.healthStatus = status;
+    });
 
     // Set up debounced saving
     this.disclosuresSubject$
@@ -71,7 +93,8 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
       )
       .subscribe(() => {
         if (this.userId) {
-          this.saveOptionsToServer();
+          // Note: No need to save options for dual verification approach
+          // this.saveOptionsToServer();
         }
       });
   }
@@ -86,6 +109,7 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
     const newAge = parseInt(target.value);
     this.disclosures = { ...this.disclosures, minimumAge: newAge };
     this.buildSelfApp();
+    this.buildSelfAppForDual();
     this.disclosuresSubject$.next(this.disclosures);
   }
 
@@ -95,6 +119,7 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
       [field]: !this.disclosures[field]
     };
     this.buildSelfApp();
+    this.buildSelfAppForDual();
     this.disclosuresSubject$.next(this.disclosures);
   }
 
@@ -125,6 +150,7 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
     this.disclosures = { ...this.disclosures, excludedCountries: this.selectedCountries as any };
     this.showCountryModal = false;
     this.buildSelfApp();
+    this.buildSelfAppForDual();
     this.disclosuresSubject$.next(this.disclosures);
   }
 
@@ -160,6 +186,34 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
     console.log("selfApp built:", this.selfApp);
     console.log("selfApp keys:", Object.keys(this.selfApp));
     console.log("selfApp type:", typeof this.selfApp);
+  }
+
+
+  private buildSelfAppForDual(): void {
+    if (!this.userId) return;
+
+    // Create SelfApp for dual verification - use TypeScript backend which will forward to both
+    const app = new SelfAppBuilder({
+      appName: "Self Playground (Dual Verification)",
+      scope: "self-playground-dual", // Different scope to distinguish from regular TS calls
+      endpoint: "https://8e252df08be5.ngrok-free.app/api/verify", // Use TS backend, we'll modify it to handle dual verification
+      endpointType: "staging_https",
+      logoBase64: "https://i.imgur.com/Rz8B3s7.png",
+      userId: this.userId,
+      disclosures: {
+        // Use current UI settings for dual verification
+        ...this.disclosures,
+        minimumAge: this.disclosures.minimumAge && this.disclosures.minimumAge > 0 
+          ? this.disclosures.minimumAge 
+          : undefined,
+      },
+      version: 2,
+      userDefinedData: "dual-verification-request", // Special marker to identify dual verification
+      devMode: false,
+    } as Partial<SelfApp>).build();
+    
+    this.selfAppDual = app;
+    console.log("selfAppDual built for dual verification:", this.selfAppDual);
   }
 
   private async saveOptionsToServer(): Promise<void> {
@@ -207,6 +261,178 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
     console.error('Error generating QR code', data);
   }
 
+  // Go verification handlers
+  onGoSuccess(): void {
+    console.log('Go verification successful');
+  }
+
+  onGoError(data: { error_code?: string; reason?: string }): void {
+    console.error('Error with Go verification', data);
+  }
+
+  // Dual verification handlers
+  onDualSuccess(): void {
+    console.log('Dual verification successful - will show results from TypeScript backend');
+    console.log('Note: Go backend comparison would require ngrok tunnel to work with Self SDK');
+    
+    // For now, just simulate dual results showing TS success and Go unavailable
+    this.dualResults = {
+      status: 'success',
+      message: 'Verification completed',
+      typescriptResult: {
+        status: 'success',
+        result: true,
+        message: 'TypeScript backend verification successful'
+      },
+      goResult: {
+        status: 'info',
+        result: false,
+        message: 'Go backend requires ngrok tunnel (localhost not allowed by Self SDK)'
+      },
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  onDualError(data: { error_code?: string; reason?: string }): void {
+    console.error('Error with dual verification', data);
+  }
+
+  // Helper methods for displaying results
+  getResultClass(result: any): string {
+    if (!result) return 'bg-gray-100';
+    const status = this.getResultStatus(result);
+    if (status === 'success') return 'bg-green-100 border-green-200';
+    if (status === 'error') return 'bg-red-100 border-red-200';
+    return 'bg-yellow-100 border-yellow-200';
+  }
+
+  getResultStatus(result: any): string {
+    return result?.status || 'unknown';
+  }
+
+  getResultValue(result: any): string {
+    if (result?.result !== undefined) {
+      return result.result ? 'Success' : 'Failed';
+    }
+    return 'Unknown';
+  }
+
+  getResultMessage(result: any): string {
+    return result?.message || '';
+  }
+
+  // Start polling for verification results
+  private startResultPolling(): void {
+    console.log('Starting result polling...');
+    
+    // Poll every 2 seconds for up to 30 seconds
+    const pollInterval = 2000;
+    const maxPolls = 15;
+    let pollCount = 0;
+    
+    const pollForResults = () => {
+      if (pollCount >= maxPolls) {
+        console.log('Polling timeout - no results received');
+        return;
+      }
+      
+      pollCount++;
+      console.log(`Polling attempt ${pollCount}/${maxPolls}`);
+      
+      this.apiService.getLatestResults().subscribe({
+        next: (results) => {
+          console.log('Received results:', results);
+          this.dualResults = results;
+        },
+        error: (error) => {
+          console.log('No results yet, continuing to poll...', error.status);
+          if (error.status === 404) {
+            // No results yet, continue polling
+            setTimeout(pollForResults, pollInterval);
+          }
+        }
+      });
+    };
+    
+    // Start polling immediately
+    pollForResults();
+  }
+
+  // Test Go backend directly with mock data
+  testGoBackendDirect(): void {
+    this.isTestingGo = true;
+    
+    const mockVerifyRequest: VerifyRequest = {
+      attestationId: 1,
+      proof: { mock: 'proof' },
+      publicSignals: ['mock', 'signals'],
+      userContextData: 'test-context'
+    };
+
+    this.apiService.verifyWithGo(mockVerifyRequest).subscribe({
+      next: (response) => {
+        console.log('Go backend direct test response:', response);
+        
+        // Update dual results to show comparison
+        this.dualResults = {
+          status: 'success',
+          message: 'Backend comparison completed',
+          typescriptResult: {
+            status: 'info',
+            result: false,
+            message: 'TypeScript backend not tested (use QR code above)'
+          },
+          goResult: response,
+          timestamp: new Date().toISOString()
+        };
+        
+        this.isTestingGo = false;
+      },
+      error: (error) => {
+        console.error('Go backend direct test error:', error);
+        
+        this.dualResults = {
+          status: 'error',
+          message: 'Backend comparison completed with errors',
+          typescriptResult: {
+            status: 'info',
+            result: false,
+            message: 'TypeScript backend not tested (use QR code above)'
+          },
+          goResult: {
+            status: 'error',
+            result: false,
+            message: error.message || 'Go backend connection failed'
+          },
+          timestamp: new Date().toISOString()
+        };
+        
+        this.isTestingGo = false;
+      }
+    });
+  }
+
+
+  // Health check methods
+  checkHealth(): void {
+    this.apiService.checkHealthStatus();
+  }
+
+  getHealthStatusColor(): string {
+    switch (this.healthStatus.status) {
+      case 'healthy': return 'text-green-600';
+      case 'error': return 'text-red-600';
+      default: return 'text-gray-600';
+    }
+  }
+
+  getHealthStatusIcon(): string {
+    switch (this.healthStatus.status) {
+      case 'healthy': return '🟢';
+      case 'error': return '🔴';
+      default: return '🟡';
+    }
+  }
 
   trackByCountry(index: number, item: [string, unknown]): string {
     return item[0];
