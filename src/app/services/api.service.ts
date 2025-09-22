@@ -76,6 +76,11 @@ export class ApiService {
     return this.http.post<SaveOptionsResponse>(`${this.baseUrl}/api/saveOptions`, request);
   }
 
+  // Save options to TypeScript backend on localhost
+  saveOptionsToTS(request: SaveOptionsRequest): Observable<SaveOptionsResponse> {
+    return this.http.post<SaveOptionsResponse>(`http://localhost:3001/api/saveOptions`, request);
+  }
+
   // Go verify endpoint - uses fixed config, no dependency on saveOptions
   verifyWithGo(request: VerifyRequest): Observable<VerifyResponse> {
     return this.http.post<VerifyResponse>(`${this.baseUrl}/api/verify`, request);

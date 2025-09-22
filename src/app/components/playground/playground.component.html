@@ -34,21 +34,38 @@
             <div class="qr-section">
                 <!-- Single Dual Verification QR Code -->
                 <div style="margin-bottom: 2rem;">
-                    <h3 style="font-size: 1.5rem; font-weight: 600; margin-bottom: 1rem; color: #7c3aed;">
-                        🔄 Dual Backend Verification
+                    <h3 style="font-size: 1.5rem; font-weight: 600; margin-bottom: 1rem; color: #2563eb;">
+                        🔵 TypeScript Backend Verification
                     </h3>
-                    <div class="qr-container" *ngIf="selfAppDual; else loadingDualQR">
-                        <lib-self-qrcode [selfApp]="selfAppDual" [successFn]="onDualSuccess" [errorFn]="onDualError"
-                            [darkMode]="false" [size]="320">
+                    <div class="qr-container" *ngIf="selfApp; else loadingTSQR">
+                        <lib-self-qrcode [selfApp]="selfApp" [successFn]="onSuccess" [errorFn]="onError"
+                            [darkMode]="false" [size]="300">
                         </lib-self-qrcode>
                     </div>
-                    <ng-template #loadingDualQR>
-                        <p>Loading Dual Verification QR Code...</p>
+                    <ng-template #loadingTSQR>
+                        <p>Loading TypeScript QR Code...</p>
                     </ng-template>
                     <p style="font-size: 0.875rem; color: #6b7280; margin-top: 0.5rem;">
                         <strong>Scan to verify with TypeScript backend</strong><br>
-                        ✅ Uses dynamic config from your settings<br>
-                        ⚠️ Go backend requires ngrok tunnel (Self SDK doesn't allow localhost)
+                        ✅ Uses localhost:3001 + custom config from settings
+                    </p>
+                </div>
+
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="font-size: 1.5rem; font-weight: 600; margin-bottom: 1rem; color: #059669;">
+                        🟢 Go Backend Verification
+                    </h3>
+                    <div class="qr-container" *ngIf="selfAppDual; else loadingGoQR">
+                        <lib-self-qrcode [selfApp]="selfAppDual" [successFn]="onDualSuccess" [errorFn]="onDualError"
+                            [darkMode]="false" [size]="300">
+                        </lib-self-qrcode>
+                    </div>
+                    <ng-template #loadingGoQR>
+                        <p>Loading Go Backend QR Code...</p>
+                    </ng-template>
+                    <p style="font-size: 0.875rem; color: #6b7280; margin-top: 0.5rem;">
+                        <strong>Scan to verify with Go backend</strong><br>
+                        ✅ Uses localhost:8081 + custom config from settings
                     </p>
 
                     <!-- Add test button for Go backend -->
@@ -126,7 +143,7 @@
                                     {{ healthStatus.message }}
                                 </div>
                                 <div style="font-size: 0.75rem; color: #6b7280; margin-top: 0.25rem;">
-                                    TypeScript backend uses ngrok tunnel
+                                    TypeScript backend runs on port 3001
                                 </div>
                             </div>
                         </div>

@@ -77,8 +77,8 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
       selfAppDual: this.selfAppDual
     });
 
-    // Note: No need to save options for dual verification approach
-    // this.saveOptionsToServer();
+    // Save options to Go backend for dynamic configuration
+    this.saveOptionsToServer();
 
     // Subscribe to health status updates
     this.apiService.getHealthStatus().subscribe(status => {
@@ -93,8 +93,8 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
       )
       .subscribe(() => {
         if (this.userId) {
-          // Note: No need to save options for dual verification approach
-          // this.saveOptionsToServer();
+          // Save updated options to Go backend
+          this.saveOptionsToServer();
         }
       });
   }
@@ -167,7 +167,7 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
     const app = new SelfAppBuilder({
       appName: "Self Playground",
       scope: "self-playground",
-      endpoint: "https://8e252df08be5.ngrok-free.app/api/verify",
+      endpoint: "http://localhost:3001/api/verify",
       endpointType: "staging_https",
       logoBase64: "https://i.imgur.com/Rz8B3s7.png",
       userId: this.userId,
@@ -192,28 +192,28 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
   private buildSelfAppForDual(): void {
     if (!this.userId) return;
 
-    // Create SelfApp for dual verification - use TypeScript backend which will forward to both
+    // Create SelfApp for Go backend verification (actual dual verification)
     const app = new SelfAppBuilder({
-      appName: "Self Playground (Dual Verification)",
-      scope: "self-playground-dual", // Different scope to distinguish from regular TS calls
-      endpoint: "https://8e252df08be5.ngrok-free.app/api/verify", // Use TS backend, we'll modify it to handle dual verification
+      appName: "Self Playground (Go Backend)",
+      scope: "self-playground-go", // Different scope for Go backend
+      endpoint: "http://localhost:8081/api/verify", // Go backend direct
       endpointType: "staging_https",
       logoBase64: "https://i.imgur.com/Rz8B3s7.png",
       userId: this.userId,
       disclosures: {
-        // Use current UI settings for dual verification
+        // Use current UI settings for Go backend verification
         ...this.disclosures,
         minimumAge: this.disclosures.minimumAge && this.disclosures.minimumAge > 0 
           ? this.disclosures.minimumAge 
           : undefined,
       },
       version: 2,
-      userDefinedData: "dual-verification-request", // Special marker to identify dual verification
+      userDefinedData: "go-backend-verification", // Marker for Go backend
       devMode: false,
     } as Partial<SelfApp>).build();
     
     this.selfAppDual = app;
-    console.log("selfAppDual built for dual verification:", this.selfAppDual);
+    console.log("selfAppDual built for Go backend:", this.selfAppDual);
   }
 
   private async saveOptionsToServer(): Promise<void> {
@@ -221,25 +221,38 @@ export class PlaygroundComponent implements OnInit, OnDestroy {
 
     this.savingOptions = true;
     try {
-      const response = await this.apiService.saveOptions({
+      const optionsPayload = {
+        minimumAge: this.disclosures.minimumAge && this.disclosures.minimumAge > 0 
+          ? this.disclosures.minimumAge 
+          : undefined,
+        excludedCountries: this.disclosures.excludedCountries,
+        ofac: this.disclosures.ofac,
+        issuing_state: this.disclosures.issuing_state,
+        name: this.disclosures.name,
+        nationality: this.disclosures.nationality,
+        date_of_birth: this.disclosures.date_of_birth,
+        passport_number: this.disclosures.passport_number,
+        gender: this.disclosures.gender,
+        expiry_date: this.disclosures.expiry_date
+      };
+
+      // Save to Go backend (localhost:8081)
+      const goResponse = await this.apiService.saveOptions({
         userId: this.userId,
-        options: {
-          minimumAge: this.disclosures.minimumAge && this.disclosures.minimumAge > 0 
-            ? this.disclosures.minimumAge 
-            : undefined,
-          excludedCountries: this.disclosures.excludedCountries,
-          ofac: this.disclosures.ofac,
-          issuing_state: this.disclosures.issuing_state,
-          name: this.disclosures.name,
-          nationality: this.disclosures.nationality,
-          date_of_birth: this.disclosures.date_of_birth,
-          passport_number: this.disclosures.passport_number,
-          gender: this.disclosures.gender,
-          expiry_date: this.disclosures.expiry_date
-        }
+        options: optionsPayload
       }).toPromise();
 
-      console.log("saved options to server", response);
+      // Also save to TypeScript backend (ngrok tunnel) for dual verification
+      try {
+        await this.apiService.saveOptionsToTS({
+          userId: this.userId,
+          options: optionsPayload
+        }).toPromise();
+      } catch (tsError) {
+        console.log('TypeScript backend save failed (expected if not running):', tsError);
+      }
+
+      console.log("saved options to both backends", goResponse);
     } catch (error) {
       console.error('Error saving options:', error);
       // Only show alert if it's a user-facing error

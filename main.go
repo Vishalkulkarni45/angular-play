@@ -159,7 +159,7 @@ func callGoBackend(body []byte) interface{} {
 	return result
 }
 
-//replace with new ngrok ep
+// replace with new ngrok ep
 func callTypeScriptBackend(body []byte) interface{} {
 	// Create request to TypeScript backend via ngrok
 	req, err := http.NewRequest("POST", "https://8e252df08be5.ngrok-free.app/api/verify", bytes.NewBuffer(body))
@@ -268,16 +268,17 @@ func main() {
 	fmt.Printf("Health check available at http://localhost:%s/health\n", port)
 	fmt.Printf("Verify endpoint available at http://localhost:%s/api/verify\n", port)
 
-	// Four endpoints: health, verify, dual-verify, and results
+	// Five endpoints: health, verify, dual-verify, results, and saveOptions
 	http.HandleFunc("/health", healthHandler)
 	http.HandleFunc("/api/verify", handler.VerifyHandler)
+	http.HandleFunc("/api/saveOptions", handler.GoSaveOptions)
 	http.HandleFunc("/api/dual-verify", dualVerifyHandler)
 	http.HandleFunc("/api/latest-results", getLatestResultsHandler)
 
 	// Default handler for root
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "Go Backend Server is Running!\nAvailable endpoints:\n- GET /health\n- POST /api/verify\n- POST /api/dual-verify")
+		fmt.Fprintf(w, "Go Backend Server is Running!\nAvailable endpoints:\n- GET /health\n- POST /api/verify\n- POST /api/saveOptions\n- POST /api/dual-verify\n- GET /api/latest-results")
 	})
 
 	fmt.Printf("Server about to start listening on :%s...\n", port)

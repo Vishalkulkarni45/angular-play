@@ -31,22 +31,17 @@ type VerifyResponse struct {
 }
 
 // Global config store instance - similar to TypeScript version
-var configStoreInstance *config.InMemoryConfigStore
+// Exported so save-option.go can use the same instance
+var ConfigStoreInstance *config.InMemoryConfigStore
 
 func init() {
 	var err error
-	configStoreInstance, err = config.NewKVConfigStoreFromEnv()
+	ConfigStoreInstance, err = config.NewKVConfigStoreFromEnv()
 	if err != nil {
 		log.Printf("Failed to initialize config store: %v", err)
 		return
 	}
 
-	ctx := context.Background()
-	_, _ = configStoreInstance.SetConfig(ctx, "1", self.VerificationConfig{
-		MinimumAge:        18,
-		ExcludedCountries: []common.Country3LetterCode{common.PAK, common.IRN},
-		Ofac:              false,
-	})
 }
 
 // VerifyHandler handles the verification endpoint
@@ -163,7 +158,7 @@ func VerifyHandler(w http.ResponseWriter, r *http.Request) {
 
 	ctx := context.Background()
 	// Check if global config store is available
-	if configStoreInstance == nil {
+	if ConfigStoreInstance == nil {
 		log.Printf("Config store not initialized")
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(VerifyResponse{
@@ -174,18 +169,8 @@ func VerifyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set verification config like TypeScript version
-	verificationConfig, err := configStoreInstance.GetConfig(ctx, "1")
-	if err != nil {
-		log.Printf("Failed to get verification config: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(VerifyResponse{
-			Status:  "error",
-			Result:  false,
-			Message: "Internal server error",
-		})
-		return
-	}
+	// For now, we'll create the verification config after we know the user identifier
+	// The SDK will call GetConfig() during verification with the user's action ID
 
 	// Define allowed attestation types
 	allowedIds := map[self.AttestationId]bool{
@@ -201,7 +186,7 @@ func VerifyHandler(w http.ResponseWriter, r *http.Request) {
 		verifyEndpoint,
 		true, // Use testnet for testing
 		allowedIds,
-		configStoreInstance,
+		ConfigStoreInstance,
 		self.UserIDTypeUUID, // Use UUID format for user IDs
 	)
 	if err != nil {
@@ -245,19 +230,14 @@ func VerifyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Default disclosure configuration (show all fields) like TypeScript version
-	trueVal := true
-	saveOptions := config.SelfAppDisclosureConfig{
-		IssuingState:      &trueVal,
-		Name:              &trueVal,
-		Nationality:       &trueVal,
-		DateOfBirth:       &trueVal,
-		PassportNumber:    &trueVal,
-		Gender:            &trueVal,
-		ExpiryDate:        &trueVal,
-		MinimumAge:        &verificationConfig.MinimumAge,
-		Ofac:              &verificationConfig.Ofac,
-		ExcludedCountries: verificationConfig.ExcludedCountries,
+	// Get user identifier from verification result (like TypeScript: result.userData.userIdentifier)
+	userIdentifier := result.UserData.UserIdentifier
+
+	// Retrieve saved user disclosure options (not verification config - that's handled by SDK)
+	//var saveOptions config.SelfAppDisclosureConfig
+	saveOptions, err := ConfigStoreInstance.GetDisclosureConfig(ctx, userIdentifier)
+	if err != nil {
+		log.Printf("Failed to get saved options: %v", err)
 	}
 
 	// Check if verification is valid
@@ -325,5 +305,24 @@ func VerifyHandler(w http.ResponseWriter, r *http.Request) {
 			Message: "Verification failed",
 			Details: result,
 		})
+	}
+}
+
+// getDefaultDisclosureOptions returns default disclosure configuration (show all fields)
+func getDefaultDisclosureOptions() config.SelfAppDisclosureConfig {
+	trueVal := true
+	zeroAge := 0
+	falseVal := false
+	return config.SelfAppDisclosureConfig{
+		IssuingState:      &trueVal,
+		Name:              &trueVal,
+		Nationality:       &trueVal,
+		DateOfBirth:       &trueVal,
+		PassportNumber:    &trueVal,
+		Gender:            &trueVal,
+		ExpiryDate:        &trueVal,
+		MinimumAge:        &zeroAge,                      // Default: no age restriction
+		Ofac:              &falseVal,                     // Default: no OFAC check
+		ExcludedCountries: []common.Country3LetterCode{}, // Default: no excluded countries
 	}
 }

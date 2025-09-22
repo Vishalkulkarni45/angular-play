@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -32,32 +33,32 @@ type OptionStore struct {
 // InMemoryConfigStore provides in-memory storage for configurations and options
 type InMemoryConfigStore struct {
 	mu      sync.RWMutex
-	configs map[string]self.VerificationConfig
+	configs map[string]SelfAppDisclosureConfig
 	options map[string]OptionStore
 }
 
 // NewInMemoryConfigStore creates a new in-memory config store
 func NewInMemoryConfigStore() *InMemoryConfigStore {
 	return &InMemoryConfigStore{
-		configs: make(map[string]self.VerificationConfig),
+		configs: make(map[string]SelfAppDisclosureConfig),
 		options: make(map[string]OptionStore),
 	}
 }
 
 // GetActionId implements the ConfigStore interface
 func (store *InMemoryConfigStore) GetActionId(ctx context.Context, userIdentifier string, userDefinedData string) (string, error) {
-	if userDefinedData == "68656c6c6f2066726f6d2074686520706c617967726f756e64" {
-		return "1", nil
-	}
-	if userDefinedData == "68656c6c6f2066726f6d2074686520706c617967726f756e65" {
-		return "2", nil
-	}
-
-	return "", nil
+	return userIdentifier, nil
 }
 
 // SetConfig implements the ConfigStore interface
 func (store *InMemoryConfigStore) SetConfig(ctx context.Context, id string, config self.VerificationConfig) (bool, error) {
+	// This method is required by the interface but not used in our implementation
+	// The SDK will call GetConfig() to retrieve configurations
+	return true, nil
+}
+
+// SetDisclosureConfig stores SelfAppDisclosureConfig for internal use
+func (store *InMemoryConfigStore) SetDisclosureConfig(ctx context.Context, id string, config SelfAppDisclosureConfig) (bool, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
@@ -68,7 +69,39 @@ func (store *InMemoryConfigStore) SetConfig(ctx context.Context, id string, conf
 
 // GetConfig implements the ConfigStore interface and returns self.VerificationConfig
 func (store *InMemoryConfigStore) GetConfig(ctx context.Context, id string) (self.VerificationConfig, error) {
-	// If found in regular config store, return it
+	// Check if we have a pre-stored config for this ID
+	store.mu.RLock()
+	config, exists := store.configs[id]
+	store.mu.RUnlock()
+
+	if exists {
+		// Convert SelfAppDisclosureConfig to self.VerificationConfig
+		verificationConfig := self.VerificationConfig{
+			MinimumAge:        0,     // Default value
+			Ofac:              false, // Default value
+			ExcludedCountries: config.ExcludedCountries,
+		}
+
+		// Set MinimumAge if provided
+		if config.MinimumAge != nil {
+			verificationConfig.MinimumAge = *config.MinimumAge
+		}
+
+		// Set Ofac if provided
+		if config.Ofac != nil {
+			verificationConfig.Ofac = *config.Ofac
+		}
+
+		return verificationConfig, nil
+	}
+
+	// Panic if no config found - matches expected behavior
+	panic(fmt.Sprintf("Configuration not found for user: %s", id))
+}
+
+// GetDisclosureConfig returns the raw SelfAppDisclosureConfig if it exists for the given ID
+func (store *InMemoryConfigStore) GetDisclosureConfig(ctx context.Context, id string) (SelfAppDisclosureConfig, error) {
+	// Check if we have a pre-stored config for this ID
 	store.mu.RLock()
 	config, exists := store.configs[id]
 	store.mu.RUnlock()
@@ -77,8 +110,8 @@ func (store *InMemoryConfigStore) GetConfig(ctx context.Context, id string) (sel
 		return config, nil
 	}
 
-	// Return empty config if not found (SDK will handle this)
-	return self.VerificationConfig{}, nil
+	// Panic if no config found
+	panic(fmt.Sprintf("Disclosure configuration not found for user: %s", id))
 }
 
 // SetWithExpiration stores data with expiration time
@@ -93,7 +126,25 @@ func (store *InMemoryConfigStore) SetWithExpiration(ctx context.Context, key str
 	return nil
 }
 
+// GetWithExpiration retrieves data if not expired, returns empty string if expired or not found
+func (store *InMemoryConfigStore) GetWithExpiration(ctx context.Context, key string) (string, error) {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
 
+	option, exists := store.options[key]
+	if !exists {
+		return "", nil // Not found, return empty string (similar to Redis behavior)
+	}
+
+	// Check if expired
+	if time.Now().After(option.Expiry) {
+		// Clean up expired entry
+		delete(store.options, key)
+		return "", nil // Expired, return empty string
+	}
+
+	return option.Data, nil
+}
 
 // Close cleans up resources (no-op for in-memory store)
 func (store *InMemoryConfigStore) Close() error {
